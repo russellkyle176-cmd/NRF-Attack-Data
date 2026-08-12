@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NRF Claimed Operations Map</title>
+<style>
+body{margin:0;background:#0f172a;color:#f8fafc;font-family:Arial,Helvetica,sans-serif}
+main{max-width:1000px;margin:auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.card{background:#1f2937;border:1px solid #475569;border-radius:12px;padding:12px}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+select{width:100%;padding:10px;margin-top:5px;border-radius:10px;border:1px solid #475569;background:#111827;color:#f8fafc}
+svg{width:100%;height:auto;background:#0b1220;border:1px solid #475569;border-radius:12px;margin-top:14px}
+.country{fill:#1e293b;stroke:#94a3b8;stroke-width:1.2}
+.neighbor{fill:#111827;stroke:#334155;stroke-width:.7}
+.lbl{fill:#fff;font-size:11px;font-weight:700;paint-order:stroke;stroke:#0b1220;stroke-width:3px}
+.num{fill:#fff;font-size:10px;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.ring{fill:none;stroke:#94a3b8;stroke-width:1;stroke-dasharray:3 3}
+.mark{cursor:pointer}
+.tooltip{position:absolute;display:none;pointer-events:none;background:#111827;border:1px solid #475569;border-radius:10px;padding:10px;font-size:.85rem}
+.legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:12px;font-size:.88rem}
+.row{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #334155}
+.bottom{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.note{color:#cbd5e1;font-size:.92rem;line-height:1.4}
+@media(max-width:700px){.grid{grid-template-columns:repeat(2,1fr)}.controls,.bottom{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>NRF Claimed Operations Map</h1>
+<p class="note">Interactive province-level visualization of 43 NRF-claimed operations, 24 August 2025–30 July 2026. Markers use provincial-capital coordinates for reference, not exact tactical locations.</p>
+
+<div class="grid">
+<div class="card"><div>NRF claimed operations</div><h2>43</h2></div>
+<div class="card"><div>Provinces represented</div><h2>9</h2></div>
+<div class="card"><div>SATP-matched events</div><h2>12</h2></div>
+<div class="card"><div>Reporting period</div><h3>Aug 2025–Jul 2026</h3></div>
+</div>
+
+<div class="card controls">
+<label>Operation / target category
+<select id="cat">
+<option value="All">All categories</option>
+<option value="Checkpoint">Checkpoint / security post</option>
+<option value="Vehicle">Mobile patrol / vehicle ambush</option>
+<option value="HVT">HVT / intelligence target</option>
+<option value="Base">Military base / fixed position</option>
+<option value="HQ">Headquarters / command installation</option>
+<option value="Personnel">Personnel / foot patrol</option>
+<option value="Logistics">Logistics / convoy / tanker</option>
+<option value="Defensive">Defensive counterattack</option>
+</select></label>
+<label>Province<select id="prov"><option value="All">All provinces</option></select></label>
+<div id="legend" class="legend" style="grid-column:1/-1"></div>
+</div>
+
+<div style="position:relative">
+<div id="status" class="card" style="margin-top:14px">Loading map boundary…</div>
+<svg id="nrfMap" viewBox="0 0 760 590"></svg>
+<div id="tip" class="tooltip"></div>
+</div>
+
+<div class="bottom">
+<div class="card"><h3>Province activity</h3><div id="results"></div></div>
+<div class="card"><h3>Map symbology</h3><div id="key"></div></div>
+</div>
+
+<div class="card" style="margin-top:14px">
+<b>Coverage note:</b> This map visualizes NRF reporting, not independently verified Taliban casualties, battle damage, or battlefield control. The supplied dataset states that all 43 claims came from X and that 12 were matched by SATP.
+</div>
+</main>
+
+<script type="module">
+import * as d3 from 'https://cdn.jsdelivr.net/npm/d3@7.9.0/+esm';
+import {feature} from 'https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/+esm';
+import world from 'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json/+esm';
+
+const C={
+Checkpoint:{label:'Checkpoint / security post',glyph:'▲',shape:'triangle',color:'#ef4444'},
+Vehicle:{label:'Mobile patrol / vehicle ambush',glyph:'◆',shape:'diamond',color:'#f59e0b'},
+HVT:{label:'HVT / intelligence target',glyph:'★',shape:'star',color:'#22c55e'},
+Base:{label:'Military base / fixed position',glyph:'✚',shape:'cross',color:'#a855f7'},
+HQ:{label:'Headquarters / command',glyph:'■',shape:'square',color:'#eab308'},
+Personnel:{label:'Personnel / foot patrol',glyph:'●',shape:'circle',color:'#06b6d4'},
+Logistics:{label:'Logistics / convoy / tanker',glyph:'▰',shape:'rect',color:'#38bdf8'},
+Defensive:{label:'Defensive counterattack',glyph:'⬢',shape:'hex',color:'#f8fafc'}
+};
+
+const events=[
+['Kunduz','Checkpoint'],['Baghlan','Personnel'],['Kunduz','Personnel'],['Kabul','HVT'],['Takhar','HVT'],
+['Kunduz','Vehicle'],['Kunduz','HVT'],['Herat','Checkpoint'],['Kunduz','Personnel'],['Kunduz','HVT'],
+['Balkh','HVT'],['Kunduz','Vehicle'],['Herat','HVT'],['Panjshir','Base'],['Kunduz','Checkpoint'],
+['Kunduz','HVT'],['Baghlan','Defensive'],['Kunduz','Logistics'],['Herat','Checkpoint'],['Herat','Checkpoint'],
+['Herat','HVT'],['Kunduz','Checkpoint'],['Kunduz','HVT'],['Herat','Vehicle'],['Kunduz','Vehicle'],
+['Kabul','HVT'],['Baghlan','Vehicle'],['Kabul','Checkpoint'],['Farah','Vehicle'],['Herat','HQ'],
+['Balkh','HQ'],['Herat','Checkpoint'],['Herat','Checkpoint'],['Badakhshan','Base'],['Baghlan','Logistics'],
+['Baghlan','Base'],['Kabul','Vehicle'],['Herat','Personnel'],['Herat','Vehicle'],['Badakhshan','Base'],
+['Badakhshan','Checkpoint'],['Badakhshan','Checkpoint'],['Herat','HVT']
+];
+
+const coords={
+Kabul:[69.1725,34.5289],Kunduz:[68.8725,36.7280],Badakhshan:[70.5800,37.1166],
+Takhar:[69.5345,36.7361],Herat:[62.2031,34.3482],Baghlan:[68.7151,35.9446],
+Balkh:[67.1109,36.7090],Panjshir:[69.9950,35.3129],Farah:[62.1164,32.3745]
+};
+
+const P=Object.keys(coords).map(name=>{
+const counts={};Object.keys(C).forEach(k=>counts[k]=0);
+events.filter(e=>e[0]===name).forEach(e=>counts[e[1]]++);
+return{name,lon:coords[name][0],lat:coords[name][1],counts,total:Object.values(counts).reduce((a,b)=>a+b,0)}
+});
+
+const prov=document.getElementById('prov'),cat=document.getElementById('cat'),legend=document.getElementById('legend'),key=document.getElementById('key');
+P.slice().sort((a,b)=>b.total-a.total).forEach(p=>{const o=document.createElement('option');o.value=p.name;o.textContent=`${p.name} (${p.total})`;prov.appendChild(o)});
+Object.values(C).forEach(c=>{
+const a=document.createElement('span');a.innerHTML=`<b style="color:${c.color};display:inline-block;width:1.3rem;text-align:center">${c.glyph}</b>${c.label}`;legend.appendChild(a);
+const b=document.createElement('div');b.style.margin='5px 0';b.innerHTML=`<b style="color:${c.color};display:inline-block;width:1.5rem;text-align:center">${c.glyph}</b>${c.label}`;key.appendChild(b)
+});
+
+const svg=d3.select('#nrfMap'),tip=document.getElementById('tip'),status=document.getElementById('status'),results=document.getElementById('results');
+
+try{
+const countries=feature(world,world.objects.countries),afg=countries.features.find(d=>String(d.id)==='004');
+if(!afg)throw new Error();
+const projection=d3.geoMercator().fitExtent([[48,45],[712,545]],afg),path=d3.geoPath(projection);
+svg.selectAll('.neighbor').data(countries.features.filter(d=>['004','156','364','586','762','795','860'].includes(String(d.id).padStart(3,'0'))))
+.join('path').attr('class',d=>String(d.id).padStart(3,'0')==='004'?'country':'neighbor').attr('d',path);
+const layer=svg.append('g');
+
+function sym(shape,size){const m={triangle:d3.symbolTriangle,diamond:d3.symbolDiamond,star:d3.symbolStar,cross:d3.symbolCross,square:d3.symbolSquare,circle:d3.symbolCircle};return d3.symbol().type(m[shape]||d3.symbolCircle).size(size)()}
+
+function render(){
+const cc=cat.value,pp=prov.value;layer.selectAll('*').remove();let shown=0;
+const visible=P.filter(p=>pp==='All'||p.name===pp);
+visible.forEach(p=>{
+const pt=projection([p.lon,p.lat]),active=Object.entries(p.counts).filter(([k,n])=>n>0&&(cc==='All'||k===cc));
+if(!active.length)return;
+const subtotal=active.reduce((s,[,n])=>s+n,0);shown+=subtotal;const r=15+active.length*2.6;
+layer.append('circle').attr('class','ring').attr('cx',pt[0]).attr('cy',pt[1]).attr('r',r);
+active.forEach(([k,n],i)=>{
+const c=C[k],a=active.length===1?0:Math.PI*2*i/active.length-Math.PI/2,x=pt[0]+(active.length===1?0:r*Math.cos(a)),y=pt[1]+(active.length===1?0:r*Math.sin(a)),g=layer.append('g').attr('class','mark').attr('transform',`translate(${x},${y})`);
+if(c.shape==='rect')g.append('rect').attr('x',-11).attr('y',-7).attr('width',22).attr('height',14).attr('rx',2).attr('fill',c.color);
+else if(c.shape==='hex'){const pts=d3.range(6).map(j=>{const q=Math.PI/3*j-Math.PI/6;return`${Math.cos(q)*9},${Math.sin(q)*9}`}).join(' ');g.append('polygon').attr('points',pts).attr('fill',c.color)}
+else g.append('path').attr('d',sym(c.shape,260)).attr('fill',c.color);
+g.append('circle').attr('cx',9).attr('cy',-9).attr('r',7).attr('fill','#0b1220').attr('stroke',c.color);
+g.append('text').attr('class','num').attr('x',9).attr('y',-9).text(n);
+g.on('mouseenter',()=>{tip.style.display='block';tip.innerHTML=`<b>${p.name}</b><br>${c.label}: ${n}<br>Province total: ${p.total}`})
+.on('mousemove',e=>{const b=document.getElementById('nrfMap').getBoundingClientRect();tip.style.left=`${e.clientX-b.left+12}px`;tip.style.top=`${e.clientY-b.top+12}px`})
+.on('mouseleave',()=>tip.style.display='none')
+});
+layer.append('text').attr('class','lbl').attr('x',pt[0]).attr('y',pt[1]+r+15).attr('text-anchor','middle').text(`${p.name} (${subtotal})`)
+});
+const rows=visible.map(p=>({name:p.name,count:cc==='All'?p.total:p.counts[cc]})).filter(x=>x.count>0).sort((a,b)=>b.count-a.count);
+results.innerHTML=`<div class="row"><span>Displayed operations</span><b>${shown}</b></div>`+rows.map(x=>`<div class="row"><span>${x.name}</span><b>${x.count}</b></div>`).join('')
+}
+
+cat.addEventListener('change',render);prov.addEventListener('change',render);render();status.remove()
+}catch(e){status.textContent='Map boundary could not load. Check your internet connection and reopen the file.'}
+</script>
+</body>
+</html>
